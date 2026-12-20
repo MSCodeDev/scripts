@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# homelab-sync: mirror /opt/stacks/*/compose.yaml (+ komodo/mongo.compose.yaml)
+# into a git repo rooted at /opt (or $HOMELAB_SYNC_REPO), then commit and push.
+#
+# Which files are tracked is decided by /opt/.gitignore (compose.yaml only;
+# .env files and app data never are). Intended to run weekly from cron.
+#
+# Usage: homelab-sync [--dry-run]
+set -euo pipefail
+
+REPO=${HOMELAB_SYNC_REPO:-/opt}
+BRANCH=${HOMELAB_SYNC_BRANCH:-main}
+PATHS=(stacks komodo)
+DRY_RUN=0
+[[ ${1:-} == --dry-run || ${1:-} == -n ]] && DRY_RUN=1
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+join() { printf '%s\n' "$@" | sort | paste -sd, - | sed 's/,/, /g'; }
+
+cd "$REPO"
+exec 9>"$REPO/.git/homelab-sync.lock"
+flock -n 9 || die "another homelab-sync is running"
+[[ $(git rev-parse --abbrev-ref HEAD) == "$BRANCH" ]] || die "repo is not on $BRANCH"
+
+# An unreadable compose file would make git add fail (or a stack look deleted).
+unreadable=()
+for f in stacks/*/compose.yaml komodo/mongo.compose.yaml; do
+  [[ -e $f && ! -r $f ]] && unreadable+=("$f")
+done
+((${#unreadable[@]} == 0)) || die "cannot read (chmod 644 them): ${unreadable[*]}"
+for d in stacks/*/; do
+  [[ -e ${d}compose.yaml ]] || echo "warning: ${d%/} has no compose.yaml, not tracked"
+done
+
+git add -A -- "${PATHS[@]}"
+
+if ! git diff --cached --quiet; then
+  # The repo is public: refuse literal secrets. Values must be ${VAR} refs into .env.
+  hits=$(git diff --cached -U0 -- "${PATHS[@]}" | grep -E '^\+[^+]' | grep -vE '^\+\s*#' | grep -iE \
+    -e '(pass(word)?|secret|token|api_?key|private_?key|auth_?key|salt)[a-z0-9_]*["'"'"']?\s*[:=]\s*["'"'"']?[^$"'"'"' {/][^ ]{5,}' \
+    -e '://[^/ :@]+:[^/ @$]+@' \
+    -e 'ghp_[A-Za-z0-9]{20,}|github_pat_|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY' || true)
+  if [[ -n $hits ]]; then
+    git reset --quiet -- "${PATHS[@]}"
+    die "possible secrets in compose changes, nothing committed:"$'\n'"$hits"
+  fi
+
+  # Commit message, grouped per stack.
+  declare -A added=() updated=() removed=()
+  while IFS=$'\t' read -r status path; do
+    name=$(basename "$(dirname "$path")")
+    case $status in
+      A) added[$name]=1 ;;
+      D) removed[$name]=1 ;;
+      *) updated[$name]=1 ;;
+    esac
+  done < <(git diff --cached --name-status --no-renames -- "${PATHS[@]}")
+
+  parts=() body=""
+  if ((${#added[@]}));   then parts+=("add $(join "${!added[@]}")");      body+="Added:   $(join "${!added[@]}")"$'\n'; fi
+  if ((${#updated[@]})); then parts+=("update $(join "${!updated[@]}")"); body+="Updated: $(join "${!updated[@]}")"$'\n'; fi
+  if ((${#removed[@]})); then parts+=("remove $(join "${!removed[@]}")"); body+="Removed: $(join "${!removed[@]}")"$'\n'; fi
+  subject="chore(stacks): $(IFS=';'; echo "${parts[*]}" | sed 's/;/; /g')"
+  ((${#subject} <= 72)) || subject="chore(stacks): weekly sync (+${#added[@]} ~${#updated[@]} -${#removed[@]})"
+  message="$subject"$'\n\n'"$body"$'\n'"Automated sync of $(hostname):$REPO/stacks"
+
+  if ((DRY_RUN)); then
+    echo "[dry-run] would commit and push:"; echo; echo "$message"; echo
+    git diff --cached --stat -- "${PATHS[@]}"
+    git reset --quiet -- "${PATHS[@]}"
+    exit 0
+  fi
+  git commit --quiet -m "$message"
+  echo "$message"
+else
+  echo "no stack changes"
+fi
+
+((DRY_RUN)) && exit 0
+# Replay on top of any commits made on GitHub (e.g. README edits), then push.
+git pull --quiet --rebase --autostash origin "$BRANCH" || { git rebase --abort 2>/dev/null || true; die "rebase onto origin/$BRANCH failed; resolve by hand in $REPO"; }
+if [[ $(git rev-list --count "origin/$BRANCH..HEAD") -gt 0 ]]; then
+  git push --quiet origin "$BRANCH"
+  echo "pushed $(git rev-parse --short HEAD) to origin/$BRANCH"
+fi

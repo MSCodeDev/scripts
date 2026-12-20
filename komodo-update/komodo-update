@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# komodo-update: pull and restart a Komodo docker compose deployment (Core or
+# Periphery), then prune dangling images.
+#
+# Usage: komodo-update [compose-file [env-file]]
+#   komodo-update                                   periphery: ./compose.yaml
+#   komodo-update mongo.compose.yaml compose.env    core + MongoDB
+# Runs in $KOMODO_DIR (default /opt/komodo).
+set -euo pipefail
+cd "${KOMODO_DIR:-/opt/komodo}"
+
+args=()
+[[ -n ${1:-} ]] && args+=(-f "$1")
+[[ -n ${2:-} ]] && args+=(--env-file "$2")
+
+docker compose "${args[@]}" pull
+docker compose "${args[@]}" up -d
+docker image prune -f

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily certificate renewal check
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=2h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

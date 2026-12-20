@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Minimal HostAfrica API client (https://api.hostafrica.com).
+
+Token is read from $HOSTAFRICA_TOKEN_FILE (default ~/.config/hostafrica/token, must be chmod 600).
+The token is never printed.
+
+  hostafrica call <endpoint> [json-body]   e.g.  hostafrica call dns/list-zones
+  hostafrica zones                         list DNS zones (ids you need for other calls)
+  hostafrica records <domain>              show records in a domain's zone
+"""
+import json, os, stat, sys, urllib.request, urllib.error
+
+BASE = "https://api.hostafrica.com"
+TOKEN_FILE = os.path.expanduser(os.environ.get("HOSTAFRICA_TOKEN_FILE", "~/.config/hostafrica/token"))
+
+
+def token():
+    st = os.stat(TOKEN_FILE)
+    if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        sys.exit(f"refusing: {TOKEN_FILE} is readable by group/others (chmod 600 it)")
+    return open(TOKEN_FILE).read().strip()
+
+
+def call(endpoint, body=None):
+    req = urllib.request.Request(
+        f"{BASE}/{endpoint.strip('/')}",
+        data=json.dumps(body or {}).encode(),
+        method="POST",
+        headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json",
+                 "Accept": "application/json", "User-Agent": "hostafrica-cli/0.1"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        sys.exit(f"HTTP {e.code} on {endpoint}: {e.read().decode(errors='replace')[:500]}")
+
+
+def zones():
+    return call("dns/list-zones").get("data", {}).get("zones", [])
+
+
+def find_zone(domain):
+    for z in zones():
+        if z.get("domain_name") == domain:
+            return z
+    sys.exit(f"no zone for {domain}")
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help"):
+        print(__doc__); return
+    cmd = a[0]
+    if cmd == "call":
+        print(json.dumps(call(a[1], json.loads(a[2]) if len(a) > 2 else None), indent=2))
+    elif cmd == "zones":
+        print(json.dumps(zones(), indent=2))
+    elif cmd == "records":
+        z = find_zone(a[1])
+        body = {"domain_id": z.get("domain_id")}
+        if z.get("backend"): body["backend"] = z["backend"]
+        print(json.dumps(call("dns/get-zone", body), indent=2))
+    else:
+        sys.exit(f"unknown command {cmd}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,17 @@
+# Install in root's crontab (sudo crontab -e). Runs as <user>, who owns /opt/.git and
+# whose SSH key can push to the remote. Log: /var/log/homelab-sync.log
+#
+# One-time setup:
+#   sudo install -m 755 homelab-sync /usr/local/bin/homelab-sync
+#   git -C /opt config remote.origin.pushurl git@github.com:<owner>/<repo>.git
+#   every /opt/stacks/*/compose.yaml must be readable by <user> (chmod 644)
+#   /opt/.gitignore should whitelist only compose files, e.g.:
+#     containerd
+#     komodo/*
+#     stacks/*/*
+#     !komodo/mongo.compose.yaml
+#     !stacks/*/compose.yaml
+# Preview without committing: homelab-sync --dry-run
+#
+# HOMELAB-SYNC (Sundays 05:00, after any weekly scan/update jobs)
+0 5 * * 0 /usr/sbin/runuser -u <user> -- /usr/local/bin/homelab-sync >> /var/log/homelab-sync.log 2>&1

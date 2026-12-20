@@ -1,0 +1,3 @@
+# Install in root's crontab (sudo crontab -e), with the script at /opt/fibre-watch/fibre_watch.py
+# FIBRE-WATCH (MetroFibre/RocketNet outage emails; logs: journalctl -t fibre-watch)
+*/5 * * * * flock -n /run/fibre-watch.lock /usr/bin/python3 -I /opt/fibre-watch/fibre_watch.py 2>&1 | logger -t fibre-watch

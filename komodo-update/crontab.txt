@@ -1,0 +1,7 @@
+# Install in root's crontab (sudo crontab -e), with the script at /usr/local/bin/komodo-update.
+# Pick ONE line depending on what the host runs.
+#
+# KOMODO PERIPHERY auto-update (Sundays 04:30)
+30 4 * * 0 /usr/local/bin/komodo-update >> /var/log/komodo-update.log 2>&1
+# KOMODO CORE + MongoDB auto-update (Sundays 04:30)
+#30 4 * * 0 /usr/local/bin/komodo-update mongo.compose.yaml compose.env >> /var/log/komodo-update.log 2>&1

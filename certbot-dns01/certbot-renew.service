@@ -1,0 +1,9 @@
+[Unit]
+Description=Renew Let's Encrypt certificates (HostAfrica dns-01, certbot in Docker)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/stacks/traefik/certbot.sh renew --quiet

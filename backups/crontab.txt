@@ -1,0 +1,12 @@
+# Install in root's crontab (sudo crontab -e), with the scripts in /usr/local/sbin.
+# Prerequisites: a "backups" group, and /etc/backup-db/<site>.cnf (root:root 0600) holding
+#   [client]
+#   user=backup
+#   password=...
+# Logs: /var/log/backup-<site>.log, /var/log/backup-vaultwarden.log
+#
+# SITE BACKUPS (second example excludes uploads, which are backed up separately)
+0 2 * * * /usr/local/sbin/site-backup.sh site1 /var/www/site1
+5 2 * * * /usr/local/sbin/site-backup.sh site2 /var/www/site2 web/wp-content/uploads
+# VAULTWARDEN
+10 2 * * * /usr/local/sbin/vaultwarden-backup.sh
